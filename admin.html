@@ -173,7 +173,12 @@ async function approve(payload, issueNumber){
   const g=await gh('/repos/'+O+'/'+R+'/contents/'+path+'?ref=main');
   if(g.status===200){ const j=await g.json(); sha=j.sha; try{ data=JSON.parse(b64decode(j.content))||{}; }catch(e){ data={}; } }
   else if(g.status!==404){ throw new Error('reading approved-names.json ('+g.status+')'); }
-  data[payload.id]={ name:payload.name, code:payload.code, approvedAt:new Date().toISOString(), issue:issueNumber };
+  // The layout is published with the name so every player can see it in the game's "Named
+  // Solutions" gallery. Same compact form as approved-layout.mjs (used by hexnames) — keep in step.
+  const layout={};
+  for(const pc of (payload.layout||[])) if(pc && pc.id && Array.isArray(pc.cells)) layout[pc.id]=pc.cells.map(c=>c[0]+','+c[1]).join(' ');
+  const board=payload.board || ((payload.layout||[]).length===9 ? 'small' : 'classic');
+  data[payload.id]={ name:payload.name, code:payload.code, approvedAt:new Date().toISOString(), issue:issueNumber, board, layout };
   const put=await gh('/repos/'+O+'/'+R+'/contents/'+path,{method:'PUT',body:JSON.stringify({
     message:'Approve name "'+payload.name+'" for solution '+(payload.code||payload.id),
     content:b64encode(JSON.stringify(data,null,2)+'\n'),

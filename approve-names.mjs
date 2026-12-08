@@ -15,6 +15,7 @@ import { writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import readline from 'node:readline';
+import { compactLayout, boardOf } from './approved-layout.mjs';
 
 const OWNER = 'donkeyeatsbacon-web', REPO = 'hexagon-game';
 const SUB_LABEL = 'name-submission', OK_LABEL = 'name-approved', NO_LABEL = 'name-rejected';
@@ -45,7 +46,7 @@ const getIssue = n => ghJSON(['api', `repos/${OWNER}/${REPO}/issues/${n}`,
 // List all open issues and filter to submissions client-side: the plain listing is fresher
 // than the label-filtered one, which lags for just-created issues.
 const listPending = () => ghJSON(['api',
-  `repos/${OWNER}/${REPO}/issues?state=open&per_page=100`,
+  `repos/${OWNER}/${REPO}/issues?state=open&sort=created&direction=asc&per_page=100`,
   '--jq', `[.[] | select(any(.labels[].name; . == "${SUB_LABEL}")) | {number, title, body, user: .user.login, url: .html_url}]`]);
 
 function parsePayload(body) {
@@ -86,7 +87,10 @@ function approve(issue) {
   if (!p || !p.id) { console.error(C.r(`  ✗ #${issue.number}: couldn't read submission data — skipped.`)); return false; }
   const { data, sha } = getApproved();
   const dup = data[p.id];
-  data[p.id] = { name: p.name, code: p.code, approvedAt: new Date().toISOString(), issue: issue.number };
+  // The layout is published with the name so every player can see the solution in the game's
+  // "Named Solutions" gallery, not just the player who found it.
+  data[p.id] = { name: p.name, code: p.code, approvedAt: new Date().toISOString(), issue: issue.number,
+                 board: boardOf(p), layout: compactLayout(p.layout) };
   putApproved(data, sha, `Approve name "${p.name}" for solution ${codeStr(p)}`);
   closeIssue(issue.number, OK_LABEL);
   console.log(C.g(`  ✓ approved “${p.name}” (solution ${codeStr(p)})${dup ? ' (replaced an existing name)' : ''} — published.`));
