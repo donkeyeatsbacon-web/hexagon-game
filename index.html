@@ -140,16 +140,22 @@
   #tut li b{color:var(--ink);display:block;font-size:13.5px;}
   #tut li span.tx{color:var(--muted);font-size:12.5px;line-height:1.4;}
   #tut .btn{width:100%;padding:11px;font-size:14px;}
-  #boards{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:7;
+  #boards,#settings{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:7;
     background:rgba(12,14,18,.92);backdrop-filter:blur(4px);
     padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
             calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));}
-  #boards .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  #boards .card,#settings .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
     padding:22px;max-width:380px;width:100%;max-height:100%;overflow-y:auto;
     box-shadow:0 20px 60px rgba(0,0,0,.5);}
-  #boards h2{margin:0 0 4px;font-size:20px;}
-  #boards .lead{margin:0 0 14px;color:var(--muted);font-size:12.5px;}
-  #boards .btn{width:100%;}
+  #boards h2,#settings h2{margin:0 0 4px;font-size:20px;}
+  #boards .lead,#settings .lead{margin:0 0 14px;color:var(--muted);font-size:12.5px;}
+  #boards .btn,#settings #settingsClose{width:100%;}
+  #settings h3{margin:16px 0 8px;font-size:13px;color:var(--muted);font-weight:700;
+    letter-spacing:.4px;text-transform:uppercase;}
+  #settings .seg{display:flex;gap:8px;}
+  #settings .seg .btn{flex:1;padding:12px 6px;font-size:14px;}
+  #settings [aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
+  #settings .seg [aria-pressed="true"]{background:var(--accent);color:#20160a;}
   .boardOpt{display:block;width:100%;text-align:left;background:var(--panel2);color:var(--ink);
     border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;
     cursor:pointer;font-family:inherit;font-size:13.5px;}
@@ -212,6 +218,7 @@
     <button class="btn" id="shuffle" aria-label="Shuffle: clear the board and re-scatter the pieces">Shuffle</button>
     <button class="btn" id="reset">Reset</button>
     <button class="btn" id="sound" title="Sound on" aria-label="Sound" aria-pressed="true">🔊</button>
+    <button class="btn" id="settingsBtn" title="Size and display" aria-label="Size and display settings">⚙<span class="lbl"> Size</span></button>
     <button class="btn" id="help" title="How to play" aria-label="How to play">?</button>
     <button class="btn" id="communityBtn" aria-label="Named solutions from all players" title="Named solutions from all players">🌐<span class="lbl"> Named</span></button>
     <button class="btn" id="solutions" aria-label="My solutions">🏅 <span class="lbl">My Solutions </span>(<b id="solCount">0</b>)</button>
@@ -283,6 +290,8 @@
         <li><span class="ico">⚪</span><div><b>White flashing cells</b>
           <span class="tx">Two pieces overlap there, or a piece hangs off the board — move it.</span></div></li>
       </ul>
+      <p class="boards-tip">Pieces too small, or too big? Tap <b>⚙</b> in the toolbar to change the
+        size, or to switch to a scrolling tray of larger pieces.</p>
       <p class="boards-tip">Two boards to play: tap <b>⬡ Classic</b> in the toolbar to switch.
         Each keeps its own game and its own collection.</p>
       <button class="btn primary" id="tutClose">Got it</button>
@@ -295,6 +304,22 @@
       <p class="lead">Each board keeps its own game and its own collection.</p>
       <div id="boardList"></div>
       <button class="btn" id="boardsClose">Close</button>
+    </div></div>
+    <div id="settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle"><div class="card">
+      <h2 id="settingsTitle">⚙ Size and display</h2>
+      <p class="lead">Changes apply straight away. Pieces already on the board stay where they are.</p>
+      <h3 id="sizeLab">Board and piece size</h3>
+      <div class="seg" role="group" aria-labelledby="sizeLab">
+        <button type="button" class="btn" data-size="small">Small</button>
+        <button type="button" class="btn" data-size="medium">Medium</button>
+        <button type="button" class="btn" data-size="large">Large</button>
+      </div>
+      <h3 id="trayLab">Loose pieces</h3>
+      <button type="button" class="boardOpt" data-tray="scatter"><b>Around the board</b>
+        <span>Every piece in view at once, drawn smaller until you pick it up.</span></button>
+      <button type="button" class="boardOpt" data-tray="scroll"><b>Scrolling tray</b>
+        <span>Bigger pieces in a row you swipe through. Drag a piece towards the board to take it out.</span></button>
+      <button class="btn" id="settingsClose">Close</button>
     </div></div>
     <div id="approved" role="dialog" aria-modal="true" aria-labelledby="approvedTitle">
       <canvas id="fireworks"></canvas>
@@ -511,30 +536,88 @@ let DPR=1, W=0, H=0;
 let boardSize=30, boardOx=0, boardOy=0;   // board hex size + pixel origin (center)
 let boardCircumR=0, borderInner=0, borderOuter=0;  // board circumradius + grip-ring radii (px)
 let traySize=18;                           // scattered-piece hex size
+let AH=0;                                  // usable stage height (H minus the desktop hint bar)
+
+/* ---------- display settings ----------
+   Testers with older eyes found the board and pieces too small: the board used to be capped at
+   56% of the short side so a ring of loose pieces could surround it. The default is now
+   "large" -- the grip ring spans the full short side and the loose pieces sit in two bands
+   along the long axis instead. "small" is the original layout, kept byte-for-byte for anyone
+   who prefers it. The scrolling tray is opt-in: it trades seeing every piece at once for
+   pieces drawn close to board size. */
+const DISPLAY_KEY='hexDisplayV1';
+// fraction of the short side the grip ring's diameter takes up (small: only used by the tray)
+const SIZE_FRAC={small:0.66, medium:0.82, large:0.98};
+const display={size:'large', tray:'scatter'};
+try{
+  const d=JSON.parse(localStorage.getItem(DISPLAY_KEY)||'null');
+  if(d && Object.prototype.hasOwnProperty.call(SIZE_FRAC, d.size)) display.size=d.size;
+  if(d && (d.tray==='scroll'||d.tray==='scatter')) display.tray=d.tray;
+}catch(e){}
+const stripOn=()=>display.tray==='scroll';
+// Identifies the arrangement loose-piece positions were made for. Positions from one
+// arrangement are meaningless in another (they would land on top of the bigger board).
+const layoutSig=()=>(stripOn()?'strip':display.size)+':'+(W>H?'l':'p');
+let strip=null;        // scrolling tray: {horiz,x,y,w,h,size,max} or null when it is off
+let stripScroll=0;     // how far the tray is scrolled along its length (px)
+let stripTouch=null;   // a press on the tray that has not yet become a scroll or a piece drag
+
+// ring radius for a given board hex size; `cu` is the board's circumradius at hex size 1
+function ringRadiusFor(s, cu){ return cu*s + Math.max(5, s*0.30) + Math.max(14, s*0.85); }
+function pieceExt(p){ return p.ext || (p.ext=pieceExtentAll(p)); }
 
 function resize(){
   DPR = Math.min(window.devicePixelRatio||1, 2);
   W = canvas.clientWidth; H = canvas.clientHeight;
   canvas.width = Math.floor(W*DPR); canvas.height = Math.floor(H*DPR);
   ctx.setTransform(DPR,0,0,DPR,0,0);
-  // board centered; leave a margin ring around it for the scattered pieces
-  boardOx = W/2; boardOy = H/2;
-  const D = Math.min(W,H)*0.56;   // hexagon fits inside a centered box of side D
-  boardSize = Math.max(8, Math.min(D/(SQRT3*(2*BOARD_RADIUS+1)), D/(3*BOARD_RADIUS+2)));
+  strip=null; AH=H;
+  if(display.size==='small' && !stripOn()){
+    // original layout: board centered; leave a margin ring around it for the scattered pieces
+    boardOx = W/2; boardOy = H/2;
+    const D = Math.min(W,H)*0.56;   // hexagon fits inside a centered box of side D
+    boardSize = Math.max(8, Math.min(D/(SQRT3*(2*BOARD_RADIUS+1)), D/(3*BOARD_RADIUS+2)));
+  } else {
+    // The desktop hint bar floats over the bottom of the stage. The old board never reached
+    // it; a full-height one would sit underneath, so lay out in the space above it.
+    const hintEl=document.querySelector('.hint');
+    if(hintEl && hintEl.offsetParent!==null) AH=Math.max(120, H-hintEl.offsetHeight-20);
+    const land=W>AH, shortS=Math.min(W,AH), longS=Math.max(W,AH);
+    let cu=0;
+    for(const [q,r] of boardCells){ const p=axialToPixel(q,r,1); cu=Math.max(cu,Math.hypot(p.x,p.y)); }
+    cu+=1;
+    // The ring may fill the short side, but must leave the long side room for the pieces.
+    const d=Math.min(SIZE_FRAC[display.size]*shortS, (stripOn()?0.66:0.62)*longS);
+    let lo=2, hi=400;                     // ringRadiusFor is monotonic: bisect for the hex size
+    for(let i=0;i<40;i++){ const mid=(lo+hi)/2; if(ringRadiusFor(mid,cu)*2<=d) lo=mid; else hi=mid; }
+    boardSize=Math.max(8, lo);
+    boardOx=W/2; boardOy=AH/2;
+    if(stripOn()){
+      let me=1;
+      for(const p of pieces){ const e=pieceExt(p); me=Math.max(me, land?e.w:e.h); }
+      const ringD=ringRadiusFor(boardSize,cu)*2;
+      const T=Math.max(56, Math.min(longS-ringD-6, me*boardSize*0.9+20));
+      const size=Math.max(4, Math.min(boardSize*0.9, (T-20)/me));   // 0.9 = the size a lifted piece is drawn at
+      if(land){ strip={horiz:false, x:W-T, y:0, w:T, h:AH, size, max:0}; boardOx=(W-T)/2; }
+      else    { strip={horiz:true,  x:0, y:AH-T, w:W, h:T, size, max:0}; boardOy=(AH-T)/2; }
+    }
+  }
   boardCircumR = 0;
   for(const [q,r] of boardCells){ const p=axialToPixel(q,r,boardSize); boardCircumR=Math.max(boardCircumR,Math.hypot(p.x,p.y)); }
   boardCircumR += boardSize;      // include hex extent
   borderInner = boardCircumR + Math.max(5, boardSize*0.30);   // grip ring hugs the board
   borderOuter = borderInner + Math.max(14, boardSize*0.85);
   // A resize on a phone is usually an orientation change mid-game. Re-scattering the loose
-  // pieces into fresh ring slots would throw away the player's own arrangement, so scale the
-  // existing one instead; only lay out from scratch when there isn't one yet.
-  if(lastLayout && lastLayout.S>0){ rescaleTray(lastLayout); markLayout(); }
+  // pieces into fresh slots would throw away the player's own arrangement, so scale the
+  // existing one instead; only lay out from scratch when there isn't one yet, or when the
+  // arrangement it was made for no longer applies (portrait <-> landscape swaps the bands).
+  if(stripOn()){ traySize=strip.size; layoutStrip(); lastLayout=null; }
+  else if(lastLayout && lastLayout.S>0 && lastLayout.sig===layoutSig()){ rescaleTray(lastLayout); markLayout(); }
   else layoutTray();
   draw();
 }
-let lastLayout=null;   // {ox,oy,S} the tray was last laid out against, for proportional rescaling
-function markLayout(){ lastLayout={ox:boardOx, oy:boardOy, S:Math.min(W,H)}; }
+let lastLayout=null;   // {ox,oy,S,sig} the tray was last laid out against, for proportional rescaling
+function markLayout(){ lastLayout={ox:boardOx, oy:boardOy, S:Math.min(W,H), sig:layoutSig()}; }
 
 /* Keep loose pieces off the grip ring. A piece parked on the ring hides it, and pick() tests
    tray pieces before the ring, so the drag that turns the board goes to the piece instead --
@@ -557,6 +640,7 @@ function overlapsRing(p){
   return trayCellCentres(p).some(([x,y])=>Math.hypot(x-boardOx, y-boardOy) < need);
 }
 function pushClearOfRing(p){
+  if(stripOn()) return;                  // tray pieces are positioned by layoutStrip()
   if(!overlapsRing(p)) return;
   const cs=trayCellCentres(p);
   let cx=0, cy=0;
@@ -569,6 +653,14 @@ function pushClearOfRing(p){
   const step=Math.max(2, traySize*0.5);
   for(let i=0;i<500 && overlapsRing(p); i++){ p.tray.x+=dx*step; p.tray.y+=dy*step; }
   clampTrayToCanvas(p);
+  // With the larger board the ring nearly touches the short sides, so "straight out" can run
+  // into the screen edge and the clamp drags the piece back onto the ring. Slide it along the
+  // long axis instead, towards whichever piece band it is already nearer.
+  if(overlapsRing(p)){
+    const vert=H>=W, sgn=((vert? cy-boardOy : cx-boardOx)>=0)? 1 : -1;
+    for(let i=0;i<500 && overlapsRing(p); i++){ if(vert) p.tray.y+=sgn*step; else p.tray.x+=sgn*step; }
+    clampTrayToCanvas(p);
+  }
 }
 function rescaleTray(prev){
   const k=(Math.min(W,H)||1)/prev.S;
@@ -618,6 +710,107 @@ function ellipsePerimeter(a,b){
   return Math.PI*(a+b)*(1 + 3*h/(10+Math.sqrt(4-3*h)));
 }
 function layoutTray(){
+  if(stripOn()){ stripScroll=0; layoutStrip(); return; }
+  if(display.size==='small') layoutRing(); else layoutBands();
+}
+/* Larger layouts: the board takes the whole short side, so the loose pieces go in two bands
+   along the long axis (above and below in portrait, left and right in landscape). Each piece
+   gets a slot big enough for any of its 12 orientations, so turning one in place never pushes
+   it into a neighbour, and the largest hex size at which every slot fits is used. */
+function layoutBands(){
+  if(W<=0 || AH<=0) return;
+  const land=W>AH, m=4, R=borderOuter+6;
+  const bands = land
+    ? [{x:m, y:m, w:boardOx-R-m, h:AH-2*m}, {x:boardOx+R, y:m, w:W-m-(boardOx+R), h:AH-2*m}]
+    : [{x:m, y:m, w:W-2*m, h:boardOy-R-m}, {x:m, y:boardOy+R, w:W-2*m, h:AH-m-(boardOy+R)}];
+  // deal the pieces out largest-first, snaking between the bands, so both carry a similar load
+  const order=pieces.map((p,i)=>i).sort((a,b)=>{
+    const ea=pieceExt(pieces[a]), eb=pieceExt(pieces[b]);
+    return (eb.w*eb.h)-(ea.w*ea.h) || a-b; });
+  const groups=[[],[]];
+  order.forEach((pi,k)=>groups[(k%4===1||k%4===2)?1:0].push(pi));
+  // Split a band's pieces into k rows of near-equal count (4+3, not 5+2), taking the fewest
+  // rows that fit at hex size t.
+  const pack=(group, band, t)=>{
+    const gap=t*0.7; let last=null;
+    for(let k=1;k<=Math.max(1,group.length);k++){
+      const rows=[], per=Math.ceil(group.length/k);
+      for(let i=0;i<group.length;i+=per){
+        const row={w:0,h:0,items:[]};
+        for(const pi of group.slice(i,i+per)){
+          const e=pieceExt(pieces[pi]), w=e.w*t+gap;
+          row.items.push({pi,w}); row.w+=w; row.h=Math.max(row.h, e.h*t+gap);
+        }
+        rows.push(row);
+      }
+      const total=rows.reduce((s,r)=>s+r.h,0);
+      last={rows, total, fits: total<=band.h && rows.every(r=>r.w<=band.w)};
+      if(last.fits) return last;
+    }
+    return last;
+  };
+  let t=Math.max(4, boardSize*0.9), packed=null;
+  for(;;){
+    packed=bands.map((b,k)=>pack(groups[k], b, t));
+    if(packed.every(p=>p.fits) || t<=4) break;
+    t=Math.max(4, t*0.96);
+  }
+  traySize=t;
+  packed.forEach((pk,k)=>{
+    const band=bands[k];
+    const vgap=Math.max(0, band.h-pk.total)/(pk.rows.length+1);
+    let y=band.y+vgap;
+    for(const row of pk.rows){
+      const hgap=Math.max(0, band.w-row.w)/(row.items.length+1);
+      let x=band.x+hgap;
+      for(const it of row.items){
+        const p=pieces[it.pi], bb=pieceBBox(p,traySize);
+        p.tray.x = x+it.w/2 - (bb.minx+bb.maxx)/2;
+        p.tray.y = y+row.h/2 - (bb.miny+bb.maxy)/2;
+        x+=it.w+hgap;
+      }
+      y+=row.h+vgap;
+    }
+  });
+  markLayout();
+}
+/* Opt-in scrolling tray: every loose piece in one line, in a strip along the bottom (portrait)
+   or the right (landscape). Positions are derived from the scroll offset on every draw, so
+   nothing else has to keep them in step. Slots are sized for any orientation, which keeps the
+   neighbours still when a piece is turned. */
+function layoutStrip(){
+  if(!strip) return;
+  const s=strip.size, gap=s*0.9, pad=12, view=strip.horiz?strip.w:strip.h;
+  let L=pad; const slots=[];
+  for(const p of pieces){
+    if(p.placed) continue;
+    const e=pieceExt(p), len=(strip.horiz?e.w:e.h)*s;
+    slots.push({p, at:L, len}); L+=len+gap;
+  }
+  L+=pad-(slots.length?gap:0);
+  strip.max=Math.max(0, L-view);
+  stripScroll=Math.min(Math.max(stripScroll,0), strip.max);
+  const off = L<view ? (view-L)/2 : -stripScroll;
+  strip.slots=slots; strip.off=off;
+  for(const sl of slots){
+    const c=off+sl.at+sl.len/2, bb=pieceBBox(sl.p,s);
+    const cx=strip.horiz? strip.x+c : strip.x+strip.w/2;
+    const cy=strip.horiz? strip.y+strip.h/2 : strip.y+c;
+    sl.p.tray.x=cx-(bb.minx+bb.maxx)/2; sl.p.tray.y=cy-(bb.miny+bb.maxy)/2;
+  }
+}
+// scroll the tray just far enough to bring a piece into view
+function stripReveal(p){
+  if(!strip) return;
+  layoutStrip();
+  const sl=(strip.slots||[]).find(x=>x.p===p); if(!sl) return;
+  const view=strip.horiz?strip.w:strip.h, pad=12;
+  if(sl.at-pad<stripScroll) stripScroll=sl.at-pad;
+  else if(sl.at+sl.len+pad>stripScroll+view) stripScroll=sl.at+sl.len+pad-view;
+  layoutStrip();
+}
+const inStrip=(x,y)=>!!strip && x>=strip.x && x<=strip.x+strip.w && y>=strip.y && y<=strip.y+strip.h;
+function layoutRing(){
   const N = pieces.length;
   let maxExt=1;
   for(const p of pieces){ const e=pieceExtentAll(p); maxExt=Math.max(maxExt,e.w,e.h); }
@@ -699,9 +892,30 @@ function shade(hex, amt){ // amt -1..1 darken/lighten
   r=Math.round(r+(f-r)*t); g=Math.round(g+(f-g)*t); b=Math.round(b+(f-b)*t);
   return `rgb(${r},${g},${b})`;
 }
+/* Dark line around a piece's silhouette. Several pieces are close in colour (three blues, three
+   cyans), and side by side on the board they used to read as one shape. Only the edges that
+   face away from the piece are drawn, so the piece still looks like a single tile.
+   Edge i joins corners i and i+1 and faces the neighbour in EDGE_DIRS[i]. */
+const EDGE_DIRS=[[0,1],[-1,1],[-1,0],[0,-1],[1,-1],[1,0]];
+function drawPieceOutline(cells, cx, cy, size){
+  const set=new Set(cells.map(c=>c[0]+','+c[1]));
+  ctx.beginPath();
+  for(const c of cells){
+    const p=axialToPixel(c[0],c[1],size), x0=cx+p.x, y0=cy+p.y-size*0.035;
+    for(let i=0;i<6;i++){
+      const d=EDGE_DIRS[i];
+      if(set.has((c[0]+d[0])+','+(c[1]+d[1]))) continue;
+      const a1=Math.PI/180*(30+60*i), a2=Math.PI/180*(90+60*i);
+      ctx.moveTo(x0+size*Math.cos(a1), y0+size*Math.sin(a1));
+      ctx.lineTo(x0+size*Math.cos(a2), y0+size*Math.sin(a2));
+    }
+  }
+  ctx.lineWidth=Math.max(2, size*0.2); ctx.lineCap='round'; ctx.strokeStyle='#07080b'; ctx.stroke();
+}
 function drawPieceHexes(cells, cx, cy, size, color, alpha, highlight){
   ctx.save();
   ctx.globalAlpha = alpha==null?1:alpha;
+  drawPieceOutline(cells, cx, cy, size);
   // soft drop shadow for depth
   for(const c of cells){
     const p=axialToPixel(c[0],c[1],size);
@@ -712,7 +926,7 @@ function drawPieceHexes(cells, cx, cy, size, color, alpha, highlight){
   ctx.globalAlpha = alpha==null?1:alpha;
   for(const c of cells){
     const p=axialToPixel(c[0],c[1],size);
-    drawCellHex(cx+p.x, cy+p.y-size*0.07, size, color, shade(color,0.30), Math.max(1,size*0.05));
+    drawCellHex(cx+p.x, cy+p.y-size*0.07, size, color, shade(color,0.38), Math.max(1.25,size*0.085));
   }
   if(highlight){
     ctx.globalAlpha=1;
@@ -754,6 +968,7 @@ function drawBorder(hot){
 }
 function draw(){
   ctx.clearRect(0,0,W,H);
+  if(strip) layoutStrip();       // tray positions follow the scroll offset and what is placed
 
   // board, grip ring and placed pieces all render in the rotated board frame
   ctx.save();
@@ -765,7 +980,9 @@ function draw(){
   // board empty cells
   for(const [q,r] of boardCells){
     const p=axialToPixel(q,r,boardSize);
-    drawCellHex(p.x, p.y, boardSize, '#20232b', '#6b7488', Math.max(2,boardSize*0.11));
+    // darker well, lighter rim: empty cells have to stand out from the page as well as from
+    // the pieces, and the old pairing was only about 3:1 against each other
+    drawCellHex(p.x, p.y, boardSize, '#13151a', '#8f99ae', Math.max(2,boardSize*0.12));
   }
 
   // placed pieces (overlaps allowed — they just stack)
@@ -796,11 +1013,56 @@ function draw(){
   }
   ctx.restore();
 
-  // tray pieces
+  // scrolling tray panel (behind its pieces)
+  if(strip){
+    ctx.save();
+    ctx.fillStyle='#22252e'; ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
+    ctx.strokeStyle='#4a5162'; ctx.lineWidth=2; ctx.beginPath();
+    if(strip.horiz){ ctx.moveTo(strip.x, strip.y+1); ctx.lineTo(strip.x+strip.w, strip.y+1); }
+    else { ctx.moveTo(strip.x+1, strip.y); ctx.lineTo(strip.x+1, strip.y+strip.h); }
+    ctx.stroke();
+    if(!strip.slots || !strip.slots.length){
+      ctx.fillStyle='#9aa3b2'; ctx.font='600 13px -apple-system,system-ui,sans-serif';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(strip.horiz?'All pieces are on the board':'All placed', strip.x+strip.w/2, strip.y+strip.h/2);
+    }
+    ctx.restore();
+  }
+
+  // tray pieces (the scrolling tray clips them: it can stop short of the canvas edge)
+  ctx.save();
+  if(strip){ ctx.beginPath(); ctx.rect(strip.x, strip.y, strip.w, strip.h); ctx.clip(); }
   pieces.forEach((p,idx)=>{
     if(p.placed || (drag && drag.idx===idx)) return;
     drawPieceHexes(orientedOffsets(p), p.tray.x, p.tray.y, traySize, p.color, 1, selected===idx?'#ffffff':null);
   });
+  ctx.restore();
+
+  // more pieces hidden past an end of the tray: fade that end and point at it
+  if(strip && strip.max>0){
+    const more=[stripScroll>1, stripScroll<strip.max-1], F=34;
+    ctx.save();
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.font='bold 22px -apple-system,system-ui,sans-serif';
+    more.forEach((on,end)=>{
+      if(!on) return;
+      let g, cx, cy;
+      if(strip.horiz){
+        const x0=end? strip.x+strip.w-F : strip.x;
+        g=ctx.createLinearGradient(x0,0,x0+F,0); cx=end? strip.x+strip.w-13 : strip.x+13; cy=strip.y+strip.h/2;
+        g.addColorStop(end?0:1,'rgba(34,37,46,0)'); g.addColorStop(end?1:0,'rgba(34,37,46,.96)');
+        ctx.fillStyle=g; ctx.fillRect(x0, strip.y+2, F, strip.h-2);
+      } else {
+        const y0=end? strip.y+strip.h-F : strip.y;
+        g=ctx.createLinearGradient(0,y0,0,y0+F); cx=strip.x+strip.w/2; cy=end? strip.y+strip.h-13 : strip.y+13;
+        g.addColorStop(end?0:1,'rgba(34,37,46,0)'); g.addColorStop(end?1:0,'rgba(34,37,46,.96)');
+        ctx.fillStyle=g; ctx.fillRect(strip.x+2, y0, strip.w-2, F);
+      }
+      ctx.fillStyle='#f0a020';
+      ctx.fillText(strip.horiz? (end?'›':'‹') : (end?'⌄':'⌃'), cx, cy);
+    });
+    ctx.restore();
+  }
 
   // free-floating dragging piece (off the board, drawn last on top).
   // keep the grabbed hexagon under the pointer so the enlarged piece doesn't float away.
@@ -839,7 +1101,7 @@ let popping=false;      // true while we're closing in response to a popstate
 let expectedPops=0;     // history.back() calls we made ourselves, to ignore when they echo
 // Where focus was before a dialog opened, so it can be handed back on close.
 const overlayReturn={};
-const FIRST_FOCUS={win:'nameInput', collection:'colClose', tut:'tutClose', community:'comClose', approved:'approvedClose', boards:'boardsClose'};
+const FIRST_FOCUS={win:'nameInput', collection:'colClose', tut:'tutClose', community:'comClose', approved:'approvedClose', boards:'boardsClose', settings:'settingsClose'};
 function openOverlay(id){
   if(overlayStack.includes(id)) return;
   overlayReturn[id]=document.activeElement;
@@ -1030,6 +1292,16 @@ function onDown(e){
     }
     menu=null;
   }
+  // A press on the scrolling tray could be the start of a scroll, a tap to rotate, a hold for
+  // the menu, or a piece being pulled out. Wait and see which before committing to any.
+  if(inStrip(x,y)){
+    const h=pick(x,y);
+    const idx=(h && h.kind==='tray')? h.idx : -1;
+    stripTouch={x, y, scroll0:stripScroll, idx, scrolling:false, touch:!!e.touches};
+    selected=idx;
+    if(idx>=0) holdTimer=setTimeout(()=>{ holdTimer=null; stripTouch=null; openMenuFor(idx, x, y); }, 1000);
+    draw(); e.preventDefault(); return;
+  }
   const hit=pick(x,y);
   if(!hit){
     // grabbed the grip ring (and not a piece)? -> start turning the whole board
@@ -1040,6 +1312,11 @@ function onDown(e){
     }
     selected=-1; draw(); return;
   }
+  startDrag(hit, x, y, !!e.touches);
+  e.preventDefault();
+}
+// pick a piece up: from the board, from the loose pieces, or out of the scrolling tray
+function startDrag(hit, x, y, isTouch){
   if(startTime===null) startTime=Date.now();
   const idx=hit.idx, p=pieces[idx];
   selected=idx;
@@ -1068,14 +1345,19 @@ function onDown(e){
   if(hit.kind==='board') removeFromBoard(idx);
   // anchor grab: keep piece under cursor, cell[0] follows pointer
   drag={idx, mx:x, my:y, snapCell:null, valid:false, moved:false, downX:x, downY:y,
-        wasPlaced, origAnchor, clickIdx, pivotCell, pivotPx,
+        wasPlaced, origAnchor, clickIdx, pivotCell, pivotPx, touch:isTouch, lift:0,
         origTray:{x:p.tray.x, y:p.tray.y}};   // so a cancelled touch can be undone
   // press-and-hold (no move) for 1s -> open the rotate/flip action menu on this piece
+  if(holdTimer) clearTimeout(holdTimer);
   holdTimer=setTimeout(()=>{ holdTimer=null; openMenuFor(idx, x, y); }, 1000);
   updateSnap();
   draw();
-  e.preventDefault();
 }
+/* A fingertip hides the very thing it is placing. A loose piece picked up by touch therefore
+   rides a little above the finger, easing up over the first stretch of the drag so it does
+   not jump. Pieces lifted off the board stay under the finger: those moves are usually a
+   one-cell nudge, where an offset would get in the way. A mouse pointer hides nothing. */
+function liftPx(){ return Math.min(72, Math.max(42, boardSize*2.3)); }
 // build the 3-button (rotate-left / rotate-right / flip) menu beside the held piece
 function openMenuFor(idx, x, y){
   if(drag && drag.wasPlaced) placeAt(idx, drag.origAnchor.q, drag.origAnchor.r); // restore held board piece
@@ -1100,13 +1382,33 @@ function onMove(e){
     boardAngle=Math.round(boardDrag.raw/STEP)*STEP;
     draw(); e.preventDefault(); return;
   }
+  if(stripTouch){
+    const st=stripTouch, {x,y}=evtPos(e);
+    const dx=x-st.x, dy=y-st.y;
+    const along=strip.horiz?dx:dy, across=strip.horiz?dy:dx;
+    if(!st.scrolling && Math.hypot(dx,dy)>8){
+      if(holdTimer){ clearTimeout(holdTimer); holdTimer=null; }
+      // moving towards the board (which is above / left of the tray) pulls the piece out;
+      // moving along the tray scrolls it
+      if(st.idx>=0 && across<0 && Math.abs(across)>Math.abs(along)){
+        stripTouch=null;
+        startDrag({idx:st.idx, kind:'tray'}, st.x, st.y, st.touch);
+      } else st.scrolling=true;
+    }
+    if(stripTouch){
+      if(st.scrolling){ stripScroll=st.scroll0-along; draw(); }
+      e.preventDefault(); return;
+    }
+  }
   if(!drag) return;
   const {x,y}=evtPos(e);
-  if(Math.hypot(x-drag.downX,y-drag.downY)>8){
+  const far=Math.hypot(x-drag.downX,y-drag.downY);
+  if(far>8){
     drag.moved=true;
     if(holdTimer){ clearTimeout(holdTimer); holdTimer=null; }   // a real drag, not a hold
   }
-  drag.mx=x; drag.my=y;
+  if(drag.touch && !drag.wasPlaced) drag.lift=Math.max(drag.lift, Math.min(1, far/36));
+  drag.mx=x; drag.my=y-drag.lift*liftPx();
   updateSnap();
   draw();
   e.preventDefault();
@@ -1130,6 +1432,15 @@ function updateSnap(){
 function onUp(e){
   if(holdTimer){ clearTimeout(holdTimer); holdTimer=null; }   // released before the hold fired
   if(boardDrag){ boardDrag=null; draw(); saveProgress(); e && e.preventDefault(); return; }
+  if(stripTouch){
+    const st=stripTouch; stripTouch=null;
+    // released without moving: a tap, which turns the piece just as it does everywhere else
+    if(!st.scrolling && st.idx>=0){
+      if(startTime===null) startTime=Date.now();
+      reorient(st.idx, 1, false);
+    } else draw();
+    e && e.preventDefault(); return;
+  }
   if(!drag) return;
   const idx=drag.idx, p=pieces[idx];
   if(!drag.moved){
@@ -1161,6 +1472,7 @@ function onUp(e){
     const co=orientedOffsets(p)[drag.clickIdx], cp=axialToPixel(co[0],co[1],traySize);
     p.tray.x=drag.mx-cp.x; p.tray.y=drag.my-cp.y;
     pushClearOfRing(p);   // never leave it sitting on the board's turning ring
+    if(strip){ drag=null; stripReveal(p); }   // back in the tray: make sure it can be seen
   }
   drag=null;
   recompute();
@@ -1176,7 +1488,7 @@ function onUp(e){
    finger with no way to let go, so put everything back exactly where the drag started. */
 function cancelDrag(){
   if(holdTimer){ clearTimeout(holdTimer); holdTimer=null; }
-  boardDrag=null;
+  boardDrag=null; stripTouch=null;
   if(drag){
     const d=drag, p=pieces[d.idx];
     drag=null;
@@ -1364,7 +1676,7 @@ function saveProgress(){
   const S=Math.min(W,H)||1;
   try{
     localStorage.setItem(progressKey(), JSON.stringify({
-      v:1, boardAngle, elapsed: startTime? Date.now()-startTime : 0,
+      v:1, lay:layoutSig(), boardAngle, elapsed: startTime? Date.now()-startTime : 0,
       pieces: pieces.map(p=>({
         id:p.id, rot:p.rot, flip:p.flip, placed:p.placed, placedK:p.placedK||0,
         anchor: p.anchor? [p.anchor.q, p.anchor.r] : null,
@@ -1394,6 +1706,10 @@ function loadProgress(raw){
     p.anchor=p.placed? {q:q.anchor[0], r:q.anchor[1]} : null;
     p.tray.x=boardOx+(q.tx||0)*S; p.tray.y=boardOy+(q.ty||0)*S;
   }
+  // Loose-piece spots saved under a different arrangement (another size, the other
+  // orientation, or a save from before sizes existed) would land on top of the board, so
+  // keep what is placed and lay the loose pieces out afresh.
+  if(stripOn() || s.lay!==layoutSig()) layoutTray();
   boardAngle=s.boardAngle||0;
   // elapsed was measured at save time, so time spent with the app closed isn't charged
   startTime=s.elapsed>0? Date.now()-s.elapsed : null;
@@ -1634,6 +1950,7 @@ function setBoard(id){
   makePieces();
   lastLayout=null;                       // force a fresh scatter for the new piece count
   newGame(true);
+  lastLayout=null;                       // that scatter was sized for the previous board
   resize();
   if(!restoreSavedProgress()) saveProgress();
   updateSolCount();
@@ -1705,6 +2022,30 @@ function openBoards(){
   openOverlay('boards');
 }
 document.getElementById('board').onclick=openBoards;
+/* Display settings. Changing either one re-lays the loose pieces out from scratch: their old
+   spots were chosen for a board of a different size. Placed pieces are untouched. */
+function paintSettings(){
+  document.querySelectorAll('#settings [data-size]').forEach(b=>
+    b.setAttribute('aria-pressed', String(b.dataset.size===display.size)));
+  document.querySelectorAll('#settings [data-tray]').forEach(b=>
+    b.setAttribute('aria-pressed', String(b.dataset.tray===display.tray)));
+}
+function setDisplay(key, val){
+  if(display[key]===val) return;
+  display[key]=val;
+  try{ localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); }catch(e){}
+  cancelDrag(); menu=null;
+  lastLayout=null; stripScroll=0;
+  resize();
+  saveProgress();
+  paintSettings();
+  announce(key==='size' ? 'Size set to '+val+'.'
+    : (val==='scroll' ? 'Scrolling piece tray on.' : 'Pieces scattered around the board.'));
+}
+document.querySelectorAll('#settings [data-size]').forEach(b=>b.onclick=()=>setDisplay('size', b.dataset.size));
+document.querySelectorAll('#settings [data-tray]').forEach(b=>b.onclick=()=>setDisplay('tray', b.dataset.tray));
+document.getElementById('settingsBtn').onclick=()=>{ paintSettings(); openOverlay('settings'); };
+document.getElementById('settingsClose').onclick=()=>closeOverlay('settings');
 document.getElementById('boardsClose').onclick=()=>closeOverlay('boards');
 document.getElementById('reset').onclick=()=>newGame(true);
 document.getElementById('again').onclick=()=>newGame(true);
@@ -1768,6 +2109,7 @@ function describePlacement(i){
 function selectPiece(i){
   if(!pieces.length) return;
   selected=((i%pieces.length)+pieces.length)%pieces.length;
+  if(strip && !pieces[selected].placed) stripReveal(pieces[selected]);
   draw();
   announce(describePlacement(selected));
 }
@@ -1844,6 +2186,14 @@ canvas.addEventListener('touchstart',onDown,{passive:false});
 canvas.addEventListener('touchmove',onMove,{passive:false});
 canvas.addEventListener('touchend',onUp,{passive:false});
 canvas.addEventListener('touchcancel',cancelDrag,{passive:false});
+// mouse wheel / trackpad scrolls the tray when the pointer is over it
+canvas.addEventListener('wheel',e=>{
+  if(!strip) return;
+  const r=canvas.getBoundingClientRect();
+  if(!inStrip(e.clientX-r.left, e.clientY-r.top)) return;
+  stripScroll+= Math.abs(e.deltaX)>Math.abs(e.deltaY)? e.deltaX : e.deltaY;
+  draw(); e.preventDefault();
+},{passive:false});
 
 /* ---------- fireworks behind the approval card ----------
    Self-contained on its own canvas so it never touches the board's rendering. The loop is
